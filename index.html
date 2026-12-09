@@ -1,1 +1,142 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner Absensi Sekolah</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 20px;
+      color: #1e293b;
+    }
+    .container {
+      max-width: 520px;
+      margin: 30px auto;
+      background: white;
+      padding: 22px;
+      border-radius: 14px;
+      box-shadow: 0 3px 15px #00000012;
+    }
+    h2 { text-align: center; }
+    select, button {
+      width: 100%;
+      padding: 13px;
+      margin-top: 12px;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    select { border: 1px solid #cbd5e1; }
+    button {
+      border: 0;
+      background: #2563eb;
+      color: white;
+      font-weight: bold;
+    }
+    button:disabled { opacity: .5; }
+    #reader { width: 100%; margin-top: 18px; }
+    #status {
+      margin-top: 16px;
+      padding: 12px;
+      background: #eff6ff;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Scanner Absensi Sekolah</h2>
+    <p>Pilih kamera, kemudian arahkan ke QR Code siswa.</p>
+
+    <select id="camera">
+      <option value="environment">Kamera belakang</option>
+      <option value="user">Kamera depan</option>
+    </select>
+
+    <button id="start">Buka Kamera</button>
+    <button id="stop" disabled>Matikan Kamera</button>
+
+    <div id="reader"></div>
+    <div id="status">Scanner siap digunakan.</div>
+  </div>
+
+  <script>
+    let scanner = null;
+    let sedangMemproses = false;
+
+    const statusBox = document.getElementById('status');
+    const startButton = document.getElementById('start');
+    const stopButton = document.getElementById('stop');
+
+    function status(pesan) {
+      statusBox.textContent = pesan;
+    }
+
+    startButton.onclick = async function() {
+      if (!window.Html5Qrcode) {
+        status('Library scanner gagal dimuat. Periksa koneksi internet.');
+        return;
+      }
+
+      try {
+        if (scanner) {
+          try { await scanner.stop(); } catch(e) {}
+          scanner.clear();
+        }
+
+        scanner = new Html5Qrcode('reader');
+        sedangMemproses = false;
+
+        const mode = document.getElementById('camera').value;
+
+        status('Meminta izin kamera...');
+
+        await scanner.start(
+          { facingMode: mode },
+          { fps: 10, qrbox: { width: 250, height: 250 } },
+          hasil => {
+            if (sedangMemproses) return;
+            sedangMemproses = true;
+            status('QR berhasil dibaca:\n' + hasil);
+            setTimeout(() => {
+              sedangMemproses = false;
+            }, 2500);
+          },
+          () => {}
+        );
+
+        status('Kamera aktif. Arahkan ke QR Code siswa.');
+        startButton.disabled = true;
+        stopButton.disabled = false;
+
+      } catch(error) {
+        status('Kamera gagal dibuka: ' +
+          (error.message || String(error)) +
+          '\nPeriksa izin kamera browser.');
+      }
+    };
+
+    stopButton.onclick = async function() {
+      if (scanner) {
+        try {
+          await scanner.stop();
+          scanner.clear();
+          scanner = null;
+          status('Kamera berhasil dimatikan.');
+        } catch(error) {
+          status('Gagal mematikan kamera: ' + error.message);
+        }
+      }
+
+      startButton.disabled = false;
+      stopButton.disabled = true;
+    };
+  </script>
+</body>
+</html>
 
