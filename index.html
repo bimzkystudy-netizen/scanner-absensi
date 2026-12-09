@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -62,7 +63,7 @@
     <button id="stop" disabled>Matikan Kamera</button>
 
     <div id="reader"></div>
-    <div id="status">Memeriksa koneksi aplikasi utama...</div>
+    <div id="status">Menghubungkan dengan aplikasi utama...</div>
   </div>
 
   <script>
@@ -75,28 +76,41 @@
     const startButton = document.getElementById('start');
     const stopButton = document.getElementById('stop');
 
-    const APP_ORIGIN = 'https://script.google.com';
-
     function status(pesan) {
       statusBox.textContent = pesan;
     }
 
     // Menerima tiket dari aplikasi utama.
     window.addEventListener('message', function(event) {
-      if (event.origin !== APP_ORIGIN) return;
+      // Pastikan pesan berasal dari tab yang membuka scanner.
+      if (!window.opener || event.source !== window.opener) return;
+
+      // Batasi asal pesan ke domain Google Apps Script.
+      const originValid =
+        event.origin === 'https://script.google.com' ||
+        event.origin.endsWith('.googleusercontent.com');
+
+      if (!originValid) return;
 
       if (event.data && event.data.type === 'SCANNER_INIT') {
+        if (typeof event.data.ticket !== 'string' ||
+            !event.data.ticket) {
+          status('Tiket scanner tidak valid.');
+          return;
+        }
+
         ticket = event.data.ticket;
         parentWindow = event.source;
+
         status('Terhubung dengan aplikasi utama. Scanner siap digunakan.');
       }
     });
 
-    // Meminta tiket kepada tab aplikasi utama.
+    // Memberi tahu aplikasi utama bahwa scanner sudah siap.
     if (window.opener) {
       window.opener.postMessage(
         { type: 'SCANNER_READY' },
-        APP_ORIGIN
+        '*'
       );
     } else {
       status('Scanner harus dibuka melalui tombol Buka Scanner pada aplikasi utama.');
@@ -115,8 +129,13 @@
         }
 
         if (scanner) {
-          try { await scanner.stop(); } catch(e) {}
-          scanner.clear();
+          try {
+            await scanner.stop();
+          } catch(e) {}
+
+          try {
+            scanner.clear();
+          } catch(e) {}
         }
 
         scanner = new Html5Qrcode('reader');
@@ -131,15 +150,15 @@
           { fps: 10, qrbox: { width: 250, height: 250 } },
           hasil => {
             if (sedangMemproses) return;
-            sedangMemproses = true;
 
+            sedangMemproses = true;
             status('QR terbaca. Mengirim ke aplikasi utama...');
 
             parentWindow.postMessage({
               type: 'SCANNER_RESULT',
               ticket: ticket,
               qrText: hasil
-            }, APP_ORIGIN);
+            }, '*');
 
             setTimeout(() => {
               sedangMemproses = false;
