@@ -51,7 +51,7 @@
 <body>
   <div class="container">
     <h2>Scanner Absensi Sekolah</h2>
-    <p>Pilih kamera, kemudian arahkan ke QR Code siswa.</p>
+    <p>Arahkan kamera ke QR Code siswa.</p>
 
     <select id="camera">
       <option value="environment">Kamera belakang</option>
@@ -62,28 +62,58 @@
     <button id="stop" disabled>Matikan Kamera</button>
 
     <div id="reader"></div>
-    <div id="status">Scanner siap digunakan.</div>
+    <div id="status">Memeriksa koneksi aplikasi utama...</div>
   </div>
 
   <script>
     let scanner = null;
     let sedangMemproses = false;
+    let ticket = null;
+    let parentWindow = null;
 
     const statusBox = document.getElementById('status');
     const startButton = document.getElementById('start');
     const stopButton = document.getElementById('stop');
 
+    const APP_ORIGIN = 'https://script.google.com';
+
     function status(pesan) {
       statusBox.textContent = pesan;
     }
 
+    // Menerima tiket dari aplikasi utama.
+    window.addEventListener('message', function(event) {
+      if (event.origin !== APP_ORIGIN) return;
+
+      if (event.data && event.data.type === 'SCANNER_INIT') {
+        ticket = event.data.ticket;
+        parentWindow = event.source;
+        status('Terhubung dengan aplikasi utama. Scanner siap digunakan.');
+      }
+    });
+
+    // Meminta tiket kepada tab aplikasi utama.
+    if (window.opener) {
+      window.opener.postMessage(
+        { type: 'SCANNER_READY' },
+        APP_ORIGIN
+      );
+    } else {
+      status('Scanner harus dibuka melalui tombol Buka Scanner pada aplikasi utama.');
+    }
+
     startButton.onclick = async function() {
-      if (!window.Html5Qrcode) {
-        status('Library scanner gagal dimuat. Periksa koneksi internet.');
+      if (!ticket || !parentWindow) {
+        status('Belum terhubung dengan aplikasi utama. Tutup tab ini dan buka scanner dari aplikasi utama.');
         return;
       }
 
       try {
+        if (!window.Html5Qrcode) {
+          status('Library scanner gagal dimuat.');
+          return;
+        }
+
         if (scanner) {
           try { await scanner.stop(); } catch(e) {}
           scanner.clear();
@@ -102,10 +132,18 @@
           hasil => {
             if (sedangMemproses) return;
             sedangMemproses = true;
-            status('QR berhasil dibaca:\n' + hasil);
+
+            status('QR terbaca. Mengirim ke aplikasi utama...');
+
+            parentWindow.postMessage({
+              type: 'SCANNER_RESULT',
+              ticket: ticket,
+              qrText: hasil
+            }, APP_ORIGIN);
+
             setTimeout(() => {
               sedangMemproses = false;
-            }, 2500);
+            }, 3000);
           },
           () => {}
         );
@@ -116,8 +154,7 @@
 
       } catch(error) {
         status('Kamera gagal dibuka: ' +
-          (error.message || String(error)) +
-          '\nPeriksa izin kamera browser.');
+          (error.message || String(error)));
       }
     };
 
@@ -139,4 +176,3 @@
   </script>
 </body>
 </html>
-
