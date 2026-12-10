@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scanner Absensi Sekolah</title>
+
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -13,6 +15,7 @@
       padding: 20px;
       color: #1e293b;
     }
+
     .container {
       max-width: 520px;
       margin: 30px auto;
@@ -21,7 +24,9 @@
       border-radius: 14px;
       box-shadow: 0 3px 15px #00000012;
     }
+
     h2 { text-align: center; }
+
     select, button {
       width: 100%;
       padding: 13px;
@@ -29,15 +34,23 @@
       border-radius: 8px;
       font-size: 16px;
     }
+
     select { border: 1px solid #cbd5e1; }
+
     button {
       border: 0;
       background: #2563eb;
       color: white;
       font-weight: bold;
     }
+
     button:disabled { opacity: .5; }
-    #reader { width: 100%; margin-top: 18px; }
+
+    #reader {
+      width: 100%;
+      margin-top: 18px;
+    }
+
     #status {
       margin-top: 16px;
       padding: 12px;
@@ -48,6 +61,7 @@
     }
   </style>
 </head>
+
 <body>
   <div class="container">
     <h2>Scanner Absensi Sekolah</h2>
@@ -70,6 +84,8 @@
     let sedangMemproses = false;
     let ticket = null;
     let parentWindow = null;
+    let connected = false;
+    let readyTimer = null;
 
     const statusBox = document.getElementById('status');
     const startButton = document.getElementById('start');
@@ -79,42 +95,81 @@
       statusBox.textContent = pesan;
     }
 
+    function kirimPesanSiap() {
+      if (!window.opener || window.opener.closed) {
+        status('Scanner harus dibuka melalui aplikasi utama.');
+        return;
+      }
+
+      window.opener.postMessage(
+        { type: 'SCANNER_READY' },
+        '*'
+      );
+    }
+
+    // Mengirim pesan siap berulang sampai tiket diterima.
+    function mulaiHandshake() {
+      if (!window.opener) {
+        status('Scanner harus dibuka melalui tombol Buka Scanner pada aplikasi utama.');
+        return;
+      }
+
+      status('Menghubungkan dengan aplikasi utama...');
+
+      kirimPesanSiap();
+
+      readyTimer = setInterval(function() {
+        if (connected) {
+          clearInterval(readyTimer);
+          readyTimer = null;
+          return;
+        }
+
+        if (!window.opener || window.opener.closed) {
+          clearInterval(readyTimer);
+          readyTimer = null;
+          status('Aplikasi utama sudah ditutup. Buka scanner kembali dari aplikasi utama.');
+          return;
+        }
+
+        kirimPesanSiap();
+      }, 1000);
+    }
+
     // Menerima tiket dari aplikasi utama.
     window.addEventListener('message', function(event) {
-      // Pastikan pesan berasal dari tab yang membuka scanner.
       if (!window.opener || event.source !== window.opener) return;
 
-      // Batasi asal pesan ke domain Google Apps Script.
       const originValid =
         event.origin === 'https://script.google.com' ||
         event.origin.endsWith('.googleusercontent.com');
 
       if (!originValid) return;
 
-      if (event.data && event.data.type === 'SCANNER_INIT') {
-        if (typeof event.data.ticket !== 'string' ||
-            !event.data.ticket) {
-          status('Tiket scanner tidak valid.');
-          return;
-        }
+      const data = event.data;
 
-        ticket = event.data.ticket;
-        parentWindow = event.source;
+      if (!data || data.type !== 'SCANNER_INIT') return;
 
-        status('Terhubung dengan aplikasi utama. Scanner siap digunakan.');
+      if (typeof data.ticket !== 'string' || !data.ticket) {
+        status('Tiket scanner tidak valid.');
+        return;
       }
+
+      ticket = data.ticket;
+      parentWindow = event.source;
+      connected = true;
+
+      if (readyTimer) {
+        clearInterval(readyTimer);
+        readyTimer = null;
+      }
+
+      status('Terhubung dengan aplikasi utama. Scanner siap digunakan.');
     });
 
-    // Memberi tahu aplikasi utama bahwa scanner sudah siap.
-    if (window.opener) {
-      window.opener.postMessage(
-        { type: 'SCANNER_READY' },
-        '*'
-      );
-    } else {
-      status('Scanner harus dibuka melalui tombol Buka Scanner pada aplikasi utama.');
-    }
+    mulaiHandshake();
 
+    // Membuka kamera.
     startButton.onclick = async function() {
       if (!ticket || !parentWindow) {
         status('Belum terhubung dengan aplikasi utama. Tutup tab ini dan buka scanner dari aplikasi utama.');
@@ -123,7 +178,7 @@
 
       try {
         if (!window.Html5Qrcode) {
-          status('Library scanner gagal dimuat.');
+          status('Library scanner gagal dimuat. Periksa koneksi internet.');
           return;
         }
 
@@ -147,7 +202,8 @@
         await scanner.start(
           { facingMode: mode },
           { fps: 10, qrbox: { width: 250, height: 250 } },
-          hasil => {
+
+          function(hasil) {
             if (sedangMemproses) return;
 
             sedangMemproses = true;
@@ -159,14 +215,16 @@
               qrText: hasil
             }, '*');
 
-            setTimeout(() => {
+            setTimeout(function() {
               sedangMemproses = false;
             }, 3000);
           },
-          () => {}
+
+          function() {}
         );
 
         status('Kamera aktif. Arahkan ke QR Code siswa.');
+
         startButton.disabled = true;
         stopButton.disabled = false;
 
@@ -176,6 +234,7 @@
       }
     };
 
+    // Mematikan kamera.
     stopButton.onclick = async function() {
       if (scanner) {
         try {
